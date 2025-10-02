@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <!-- I added these too-->
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0ea5a4" />
+
+  <!-- iOS compatibility / icon -->
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+
+
+  <title>Client & Hair Formula Tracker</title>
+  <style>
+    :root{--bg:#f7f7fb;--card:#ffffff;--muted:#6b7280;--accent:#0ea5a4}
+    *{box-sizing:border-box}
+    body{font-family:Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; margin:0; background:var(--bg); color:#0f172a}
+    .container{max-width:980px;margin:28px auto;padding:20px}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 18px rgba(12,14,20,0.06);}
+
+    .grid{display:grid;grid-template-columns:1fr 360px;gap:16px}
+    @media (max-width:820px){.grid{grid-template-columns:1fr}}
+
+    .clients-list{max-height:560px;overflow:auto;margin-top:12px}
+    .client-row{display:flex;justify-content:space-between;align-items:center;padding:10px;border-radius:8px;border:1px solid #eef2f7;margin-bottom:8px}
+    .client-row .meta{display:flex;flex-direction:column}
+    .small{font-size:13px;color:var(--muted)}
+    button, .btn{background:var(--accent);color:white;border:0;padding:8px 10px;border-radius:8px;cursor:pointer}
+    .btn.ghost{background:transparent;color:var(--accent);border:1px solid rgba(14,165,164,0.15)}
+
+    form > label{display:block;margin-top:8px;font-size:13px;color:var(--muted)}
+    input[type=text], textarea, select{width:100%;padding:8px;margin-top:6px;border-radius:8px;border:1px solid #e6eef2}
+    textarea{min-height:80px}
+
+    .form-section{margin-bottom:12px}
+
+    .formula-list{margin-top:12px}
+    .formula-item{padding:10px;border-radius:8px;border:1px dashed #e8eef0;margin-bottom:8px}
+    .row{display:flex;gap:8px;align-items:center}
+    .space{flex:1}
+
+    footer{margin-top:18px;text-align:center;color:var(--muted);font-size:13px}
+    .controls{display:flex;gap:8px;margin-top:10px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Client & Hair Formula Tracker</h1>
+      <div class="small">Local (browser) storage • Private to this device</div>
+    </header>
+
+    <div class="grid">
+      <div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <strong>Clients</strong>
+            <div><button id="newClientBtn" class="btn">+ New</button></div>
+          </div>
+
+          <div class="clients-list" id="clientsList" aria-live="polite"></div>
+
+          <div style="margin-top:10px;display:flex;gap:8px">
+            <button id="exportBtn" class="btn ghost">Export JSON</button>
+            <button id="importBtn" class="btn ghost">Import JSON</button>
+            <input id="fileInput" type="file" accept="application/json" style="display:none" />
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:12px">
+          <strong>Quick Tips</strong>
+          <ul style="margin:10px 0 0 18px;color:var(--muted)">
+            <li>Keep product names consistent (use brand/model).</li>
+            <li>Record ratios and application notes (developer volume, time).</li>
+            <li>Use export to back up or share with colleagues.</li>
+          </ul>
+        </div>
+      </div>
+
+      <aside>
+        <div class="card" id="clientDetailCard">
+          <div id="noClient" style="text-align:center;color:var(--muted)">Select a client or create a new one.</div>
+
+          <div id="clientDetail" style="display:none">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div>
+                <h3 id="clientName" style="margin:0"></h3>
+                <div class="small" id="clientContact"></div>
+              </div>
+              <div>
+                <button id="deleteClientBtn" class="btn ghost">Delete</button>
+              </div>
+            </div>
+
+            <div style="margin-top:10px">
+              <div class="form-section">
+                <label>Notes</label>
+                <textarea id="clientNotes" placeholder="Client preferences, allergies, etc."></textarea>
+                <div style="margin-top:8px"><button id="saveClientBtn" class="btn">Save</button></div>
+              </div>
+
+              <hr style="margin:10px 0">
+
+              <strong>Add Formula</strong>
+              <div class="form-section">
+                <label>Product / Color</label>
+                <input id="formulaProduct" type="text" placeholder="e.g. Brand X 20vol" />
+                <label>Ratio / Mix</label>
+                <input id="formulaRatio" type="text" placeholder="e.g. 1:1.5 (color:developer)" />
+                <label>Notes</label>
+                <input id="formulaNotes" type="text" placeholder="application temperature, timing" />
+                <div class="controls"><button id="addFormulaBtn" class="btn">Add Formula</button><button id="clearFormulaFields" class="btn ghost">Clear</button></div>
+              </div>
+
+              <div>
+                <strong>Formulas</strong>
+                <div class="formula-list" id="formulaList"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <footer class="small">Built for quick tracking • Data stored locally in your browser.</footer>
+  </div>
+
+  <script>
+    // Simple client + formulas manager using localStorage
+    const storageKey = 'hairTracker.clients.v1'
+    let clients = JSON.parse(localStorage.getItem(storageKey) || '[]')
+    let selectedId = null
+
+    const clientsList = document.getElementById('clientsList')
+    const clientDetail = document.getElementById('clientDetail')
+    const noClient = document.getElementById('noClient')
+
+    function saveToStorage(){ localStorage.setItem(storageKey, JSON.stringify(clients)) }
+
+    function renderClients(){
+      clientsList.innerHTML = ''
+      if(!clients.length){ clientsList.innerHTML = '<div class="small" style="padding:12px;color:var(--muted)">No clients yet. Click + New.</div>'; return }
+      clients.forEach(c => {
+        const el = document.createElement('div')
+        el.className = 'client-row'
+        el.innerHTML = `<div class="meta"><strong>${escapeHtml(c.name)}</strong><div class="small">${escapeHtml(c.contact||'')}</div></div><div><button class="btn ghost selectBtn" data-id="${c.id}">Open</button></div>`
+        clientsList.appendChild(el)
+      })
+      document.querySelectorAll('.selectBtn').forEach(btn=> btn.addEventListener('click', e=>{
+        const id = e.currentTarget.dataset.id
+        selectClient(id)
+      }))
+    }
+
+    function selectClient(id){
+      selectedId = id
+      const client = clients.find(x=>x.id===id)
+      if(!client) return
+      document.getElementById('clientName').textContent = client.name
+      document.getElementById('clientContact').textContent = client.contact || ''
+      document.getElementById('clientNotes').value = client.notes || ''
+      renderFormulas(client)
+      noClient.style.display='none'
+      clientDetail.style.display='block'
+    }
+
+    function renderFormulas(client){
+      const list = document.getElementById('formulaList')
+      list.innerHTML = ''
+      if(!client.formulas || !client.formulas.length){ list.innerHTML = '<div class="small" style="color:var(--muted)">No formulas saved yet.</div>'; return }
+      client.formulas.forEach(f=>{
+        const item = document.createElement('div')
+        item.className='formula-item'
+        item.innerHTML = `<div class="row"><div><strong>${escapeHtml(f.product)}</strong><div class="small">${escapeHtml(f.ratio)} • ${escapeHtml(f.notes||'')}</div></div><div class="space"></div><div><button class="btn ghost removeFormulaBtn" data-id="${f.id}">Delete</button></div></div>`
+        list.appendChild(item)
+      })
+      document.querySelectorAll('.removeFormulaBtn').forEach(b=> b.addEventListener('click', e=>{
+        const fid = e.currentTarget.dataset.id
+        removeFormula(fid)
+      }))
+    }
+
+    function removeFormula(fid){
+      const client = clients.find(x=>x.id===selectedId)
+      if(!client) return
+      client.formulas = client.formulas.filter(f=>f.id!==fid)
+      saveToStorage(); renderFormulas(client)
+    }
+
+    function addFormula(){
+      const product = document.getElementById('formulaProduct').value.trim()
+      const ratio = document.getElementById('formulaRatio').value.trim()
+      const notes = document.getElementById('formulaNotes').value.trim()
+      if(!product) return alert('Add a product name')
+      const client = clients.find(x=>x.id===selectedId)
+      if(!client) return alert('Select a client')
+      const entry = { id: 'f'+Date.now()+Math.random().toString(36).slice(2,6), product, ratio, notes, date: new Date().toISOString() }
+      client.formulas = client.formulas||[]
+      client.formulas.unshift(entry)
+      saveToStorage(); renderFormulas(client)
+      document.getElementById('formulaProduct').value=''
+      document.getElementById('formulaRatio').value=''
+      document.getElementById('formulaNotes').value=''
+    }
+
+    function newClient(){
+      const name = prompt('Client name:')
+      if(!name) return
+      const contact = prompt('Contact (optional):')
+      const id = 'c'+Date.now()+Math.random().toString(36).slice(2,6)
+      const client = { id, name, contact, notes:'', formulas:[] }
+      clients.unshift(client); saveToStorage(); renderClients(); selectClient(id)
+    }
+
+    function deleteClient(){
+      if(!selectedId) return
+      if(!confirm('Delete this client and all formulas?')) return
+      clients = clients.filter(c=>c.id!==selectedId)
+      selectedId = null; saveToStorage(); renderClients(); clientDetail.style.display='none'; noClient.style.display='block'
+    }
+
+    function saveClientNotes(){
+      const client = clients.find(x=>x.id===selectedId)
+      if(!client) return
+      client.notes = document.getElementById('clientNotes').value
+      saveToStorage(); renderClients(); alert('Saved')
+    }
+
+    // Export / Import
+    function exportJson(){
+      const dataStr = JSON.stringify(clients, null, 2)
+      const blob = new Blob([dataStr], {type:'application/json'})
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url; a.download = 'hair-clients.json'; a.click(); URL.revokeObjectURL(url)
+    }
+
+    function importJson(file){
+      const reader = new FileReader()
+      reader.onload = ()=>{
+        try{
+          const parsed = JSON.parse(reader.result)
+          if(!Array.isArray(parsed)) throw new Error('Invalid format')
+          clients = parsed; saveToStorage(); renderClients(); alert('Imported')
+        }catch(e){ alert('Failed to import: '+e.message) }
+      }
+      reader.readAsText(file)
+    }
+
+    // helpers
+    function escapeHtml(s){ if(!s) return ''; return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;') }
+
+    // wire up
+    document.getElementById('newClientBtn').addEventListener('click', newClient)
+    document.getElementById('addFormulaBtn').addEventListener('click', addFormula)
+    document.getElementById('clearFormulaFields').addEventListener('click', ()=>{ document.getElementById('formulaProduct').value=''; document.getElementById('formulaRatio').value=''; document.getElementById('formulaNotes').value='' })
+    document.getElementById('deleteClientBtn').addEventListener('click', deleteClient)
+    document.getElementById('saveClientBtn').addEventListener('click', saveClientNotes)
+    document.getElementById('exportBtn').addEventListener('click', exportJson)
+    document.getElementById('importBtn').addEventListener('click', ()=> document.getElementById('fileInput').click())
+    document.getElementById('fileInput').addEventListener('change', e=>{ if(e.target.files.length) importJson(e.target.files[0]) })
+
+    // initial render
+    renderClients()
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+     window.addEventListener('load', () => {
+       navigator.serviceWorker.register('/sw.js')
+         .then(reg => console.log('Service Worker registered:', reg.scope))
+         .catch(err => console.warn('SW registration failed:', err));
+     });
+    }
+</script>
+
+</body>
+</html>
